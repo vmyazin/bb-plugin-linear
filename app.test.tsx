@@ -1,0 +1,121 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from "vitest";
+import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
+
+const MOCK_DISCONNECTED_AUTH = {
+  authMode: "api-key" as const,
+  connected: false,
+  hasApiKey: false,
+  hasOAuthClient: false,
+  hasOAuthToken: false,
+  oauthRedirectUri: "http://127.0.0.1:38886/api/v1/plugins/linear/http/oauth/callback",
+  viewer: null,
+  lastSyncedAt: null,
+  lastError: null,
+  defaultTeamKey: "",
+  defaultProject: null,
+  autoCommentOnThreadComplete: false,
+};
+
+const MOCK_CONNECTED_AUTH = {
+  ...MOCK_DISCONNECTED_AUTH,
+  connected: true,
+  hasApiKey: true,
+  viewer: {
+    id: "usr_1",
+    name: "Jane Doe",
+    displayName: "Jane",
+    email: "jane@acme.test",
+    organizationId: "org_1",
+    organizationName: "Acme Corp",
+    organizationUrlKey: "acme",
+  },
+  lastSyncedAt: "2026-12-10T12:00:00.000Z",
+};
+
+const MOCK_ISSUES = [
+  {
+    id: "iss_42",
+    identifier: "ENG-42",
+    title: "Fix OAuth token refresh race",
+    description: "Details here",
+    priority: 2,
+    priorityLabel: "High",
+    url: "https://linear.app/acme/issue/ENG-42/fix-oauth",
+    branchName: "jane/eng-42-fix-oauth",
+    state: { id: "st_prog", name: "In Progress", type: "started", color: "#f2c94c", position: 2 },
+    team: { id: "team_eng", key: "ENG", name: "Engineering" },
+    assignee: { id: "usr_1", name: "Jane Doe", displayName: "Jane", email: null, avatarUrl: null },
+    labels: [{ id: "lbl_1", name: "Bug", color: "#eb5757" }],
+    project: null,
+    createdAt: "2026-12-01T10:00:00.000Z",
+    updatedAt: "2026-12-10T10:00:00.000Z",
+    linkedThreadCount: 1,
+  },
+];
+
+describe("bb-plugin-linear frontend", () => {
+  it("registers all Linear UI slots cleanly", async () => {
+    const app = await loadPluginApp(() => import("./app"));
+    expect(app.navPanels.map((p) => p.id)).toEqual(["issues"]);
+    expect(app.settingsSections.map((s) => s.id)).toEqual(["connection"]);
+    expect(app.threadRowMetadata.map((m) => m.id)).toEqual(["issue"]);
+    expect(app.threadContextCardRows.map((r) => r.id)).toEqual(["issue"]);
+    expect(app.threadContextSegments.map((s) => s.id)).toEqual(["issue"]);
+    expect(app.threadInfoSections.map((s) => s.id)).toEqual(["issue"]);
+    expect(app.tabs.map((t) => t.id)).toEqual(["linear-issue"]);
+    expect(app.threadActions.map((a) => a.id)).toEqual(["linear-issue"]);
+  });
+
+  it("renders dual auth onboarding (Personal API Key and OAuth2) when disconnected", async () => {
+    const app = await loadPluginApp(() => import("./app"));
+    const slot = renderSlot(
+      app.navPanels[0]!,
+      { subPath: "" },
+      {
+        pluginId: "linear",
+        rpc: {
+          auth_status: () => MOCK_DISCONNECTED_AUTH,
+        },
+      },
+    );
+
+    await slot.findByText("Connect Linear to BB");
+    expect(slot.getByText("Personal API Key")).toBeTruthy();
+    expect(slot.getByText("OAuth2 App")).toBeTruthy();
+    slot.lifecycle.unmount();
+  });
+
+  it("renders Linear issue list when connected and navigates to issue detail on click", async () => {
+    const app = await loadPluginApp(() => import("./app"));
+    const slot = renderSlot(
+      app.navPanels[0]!,
+      { subPath: "" },
+      {
+        pluginId: "linear",
+        rpc: {
+          auth_status: () => MOCK_CONNECTED_AUTH,
+          teams_list: () => ({
+            teams: [{ id: "team_eng", key: "ENG", name: "Engineering", states: [], labels: [], projects: [] }],
+          }),
+          issues_list: () => ({
+            issues: MOCK_ISSUES,
+            fromCache: true,
+            lastSyncedAt: "2026-12-10T12:00:00.000Z",
+          }),
+        },
+      },
+    );
+
+    const rowTitle = await slot.findByText("Fix OAuth token refresh race");
+    expect(slot.getByText("ENG-42")).toBeTruthy();
+    rowTitle.click();
+
+    expect(slot.inspection.navigateCalls).toContainEqual({
+      method: "toPluginPanel",
+      path: "issues",
+      options: { subPath: "ENG-42" },
+    });
+    slot.lifecycle.unmount();
+  });
+});
