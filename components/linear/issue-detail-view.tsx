@@ -4,7 +4,9 @@ import {
   UrlLink,
   experimental_NewThreadComposer as NewThreadComposer,
   experimental_copyToClipboard as copyToClipboard,
+  experimental_usePluginId as usePluginId,
   experimental_useRpcQuery as useRpcQuery,
+  experimental_useSidebarThreads as useSidebarThreads,
   useBbNavigate,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
@@ -52,6 +54,23 @@ function buildIssuePromptSeed(issue: {
   return lines.join("\n");
 }
 
+function readStoredProjectId(storageKey: string): string | null {
+  try {
+    const value = window.localStorage.getItem(storageKey);
+    return value && value.trim().length > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredProjectId(storageKey: string, projectId: string): void {
+  try {
+    window.localStorage.setItem(storageKey, projectId);
+  } catch {
+    // Ignore storage quota or restricted context errors
+  }
+}
+
 export function IssueDetailView({
   idOrIdentifier,
   mode = "page",
@@ -69,6 +88,9 @@ export function IssueDetailView({
 }) {
   const rpc = useRpc<typeof rpcContract>();
   const navigate = useBbNavigate();
+  const pluginId = usePluginId();
+  const { projects: bbProjects } = useSidebarThreads();
+  const projectStorageKey = `${pluginId}:spawn-project-id`;
 
   const detailQuery = useRpcQuery({
     contract: rpcContract,
@@ -86,6 +108,38 @@ export function IssueDetailView({
   const [submittingComment, setSubmittingComment] = useState(false);
   const [updatingField, setUpdatingField] = useState(false);
   const [showComposer, setShowComposer] = useState(false);
+  const [pickedProjectId, setPickedProjectId] = useState<string | null>(() =>
+    readStoredProjectId(projectStorageKey),
+  );
+
+  const sortedProjects = useMemo(() => {
+    const ordinary = bbProjects.filter((p) => !p.isPersonal);
+    const personal = bbProjects.filter((p) => p.isPersonal);
+    return [...ordinary, ...personal];
+  }, [bbProjects]);
+
+  const effectiveProjectId = useMemo(() => {
+    if (sortedProjects.length === 0) {
+      return pickedProjectId ?? defaultProjectId ?? null;
+    }
+    if (pickedProjectId && sortedProjects.some((p) => p.id === pickedProjectId)) {
+      return pickedProjectId;
+    }
+    if (defaultProjectId && sortedProjects.some((p) => p.id === defaultProjectId)) {
+      return defaultProjectId;
+    }
+    return sortedProjects[0]?.id ?? null;
+  }, [sortedProjects, pickedProjectId, defaultProjectId]);
+
+  const selectedProject = useMemo(
+    () => sortedProjects.find((p) => p.id === effectiveProjectId) ?? null,
+    [sortedProjects, effectiveProjectId],
+  );
+
+  const handleSelectProject = (projectId: string) => {
+    setPickedProjectId(projectId);
+    writeStoredProjectId(projectStorageKey, projectId);
+  };
 
   const issue = detailQuery.data?.issue ?? null;
   const team = useMemo(
@@ -326,27 +380,53 @@ export function IssueDetailView({
       {/* Start BB Thread composer (full page mode only) */}
       {mode === "page" ? (
         <div className="rounded-lg border border-border bg-card p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
               <div className="text-sm font-medium text-foreground">Work on this issue in BB</div>
               <div className="text-xs text-muted-foreground">
                 Spawns a new agent thread pre-seeded with {issue.identifier} and links it automatically.
               </div>
             </div>
-            <Button
-              type="button"
-              size="sm"
-              variant={showComposer ? "outline" : "default"}
-              onClick={() => setShowComposer((prev) => !prev)}
-            >
-              <Icon name={showComposer ? "ChevronUp" : "Play"} className="size-3.5" />
-              {showComposer ? "Hide composer" : "Start BB thread"}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {sortedProjects.length > 0 ? (
+                <Select
+                  value={effectiveProjectId ?? ""}
+                  onValueChange={handleSelectProject}
+                >
+                  <SelectTrigger
+                    aria-label="Select BB project"
+                    className="h-8 w-auto min-w-40 max-w-56 gap-1.5 text-xs"
+                  >
+                    <Icon
+                      name={selectedProject?.isPersonal ? "User" : "Folder"}
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                    />
+                    <SelectValue placeholder="Select project" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sortedProjects.map((project) => (
+                      <SelectItem key={project.id} value={project.id}>
+                        {project.isPersonal ? "Personal (no project)" : project.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant={showComposer ? "outline" : "default"}
+                onClick={() => setShowComposer((prev) => !prev)}
+              >
+                <Icon name={showComposer ? "ChevronUp" : "Play"} className="size-3.5" />
+                {showComposer ? "Hide composer" : "Start BB thread"}
+              </Button>
+            </div>
           </div>
           {showComposer ? (
             <div className="mt-3 pt-3 border-t border-border">
               <NewThreadComposer
-                defaultProjectId={defaultProjectId ?? undefined}
+                defaultProjectId={effectiveProjectId ?? undefined}
                 initialPrompt={promptSeed}
                 draftKey={`linear-issue-${issue.identifier}`}
                 placeholder={`Instruct the agent on ${issue.identifier}…`}

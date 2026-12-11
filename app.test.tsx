@@ -118,4 +118,74 @@ describe("bb-plugin-linear frontend", () => {
     });
     slot.lifecycle.unmount();
   });
+
+  it("shows a BB project selector beside the Start BB thread CTA on issue detail", async () => {
+    const app = await loadPluginApp(() => import("./app"));
+    const slot = renderSlot(
+      app.navPanels[0]!,
+      { subPath: "ENG-42" },
+      {
+        pluginId: "linear",
+        sidebarThreads: {
+          projects: [
+            {
+              id: "proj_alpha",
+              name: "Alpha App",
+              isPersonal: false,
+              href: "/projects/proj_alpha",
+              settingsHref: "/projects/proj_alpha/settings",
+            },
+            {
+              id: "proj_beta",
+              name: "Beta API",
+              isPersonal: false,
+              href: "/projects/proj_beta",
+              settingsHref: "/projects/proj_beta/settings",
+            },
+          ],
+        },
+        rpc: {
+          auth_status: () => ({
+            ...MOCK_CONNECTED_AUTH,
+            defaultProject: "proj_beta",
+          }),
+          teams_list: () => ({
+            teams: [
+              {
+                id: "team_eng",
+                key: "ENG",
+                name: "Engineering",
+                states: [
+                  {
+                    id: "st_prog",
+                    name: "In Progress",
+                    type: "started",
+                    color: "#f2c94c",
+                    position: 2,
+                  },
+                ],
+                labels: [],
+                projects: [],
+              },
+            ],
+          }),
+          issues_get: () => ({
+            issue: {
+              ...MOCK_ISSUES[0]!,
+              comments: [],
+              parent: null,
+              children: [],
+              linkedThreads: [],
+            },
+          }),
+        },
+      },
+    );
+
+    await slot.findByText("Work on this issue in BB");
+    const projectTrigger = slot.getByRole("combobox", { name: "Select BB project" });
+    expect(projectTrigger.textContent).toContain("Beta API");
+    expect(slot.getByRole("button", { name: "Start BB thread" })).toBeTruthy();
+    slot.lifecycle.unmount();
+  });
 });
