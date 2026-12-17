@@ -151,6 +151,8 @@ describe("bb-plugin-linear frontend", () => {
     await slot.findByText("Connect Linear to BB");
     expect(slot.getByText("Personal API Key")).toBeTruthy();
     expect(slot.getByText("OAuth2 App")).toBeTruthy();
+    const apiKeyLink = slot.getByRole("link", { name: "Linear Settings → Account → Security & access" });
+    expect(apiKeyLink.getAttribute("href")).toBe("https://linear.app/settings/account/security");
     slot.lifecycle.unmount();
   });
 
