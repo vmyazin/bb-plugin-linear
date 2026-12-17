@@ -86,8 +86,9 @@ describe("bb-plugin-linear frontend", () => {
     slot.lifecycle.unmount();
   });
 
-  it("renders Linear issue list when connected and navigates to issue detail on click", async () => {
+  it("renders Linear issue list defaulting to the Todo tab and navigates to issue detail on click", async () => {
     const app = await loadPluginApp(() => import("./app"));
+    const listInputs: unknown[] = [];
     const slot = renderSlot(
       app.navPanels[0]!,
       { subPath: "" },
@@ -98,17 +99,26 @@ describe("bb-plugin-linear frontend", () => {
           teams_list: () => ({
             teams: [{ id: "team_eng", key: "ENG", name: "Engineering", states: [], labels: [], projects: [] }],
           }),
-          issues_list: () => ({
-            issues: MOCK_ISSUES,
-            fromCache: true,
-            lastSyncedAt: "2026-12-10T12:00:00.000Z",
-          }),
+          issues_list: (input: unknown) => {
+            listInputs.push(input);
+            return {
+              issues: MOCK_ISSUES,
+              fromCache: true,
+              lastSyncedAt: "2026-12-10T12:00:00.000Z",
+            };
+          },
         },
       },
     );
 
     const rowTitle = await slot.findByText("Fix OAuth token refresh race");
     expect(slot.getByText("ENG-42")).toBeTruthy();
+
+    const todoTab = slot.getByRole("tab", { name: "Todo" });
+    expect(todoTab.getAttribute("aria-selected")).toBe("true");
+    expect(slot.queryByRole("tab", { name: "Active" })).toBeNull();
+    expect(listInputs).toContainEqual({ stateType: "unstarted", limit: 50 });
+
     rowTitle.click();
 
     expect(slot.inspection.navigateCalls).toContainEqual({

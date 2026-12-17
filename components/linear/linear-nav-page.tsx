@@ -31,7 +31,7 @@ import {
   formatRelativeTime,
 } from "./issue-visuals";
 
-type StatusFilter = "active" | "started" | "backlog" | "completed" | "all";
+type StatusFilter = "unstarted" | "started" | "backlog" | "completed" | "all";
 
 function parseIssueSubPath(subPath: string): string | null {
   const firstSegment = subPath.split("/").filter(Boolean)[0];
@@ -99,7 +99,7 @@ export function LinearNavPage({ subPath }: { subPath: string }) {
   });
 
   const [teamFilter, setTeamFilter] = useState("__all__");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("unstarted");
   const [assignedToMe, setAssignedToMe] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -122,15 +122,15 @@ export function LinearNavPage({ subPath }: { subPath: string }) {
 
   const issueQueryInput = {
     ...(teamFilter !== "__all__" ? { teamId: teamFilter } : {}),
-    ...(statusFilter === "started"
-      ? { stateType: "started" }
-      : statusFilter === "backlog"
-        ? { stateType: "backlog" }
-        : statusFilter === "completed"
-          ? { stateType: "completed", includeCompleted: true }
-          : statusFilter === "all"
-            ? { includeCompleted: true }
-            : { includeCompleted: false }),
+    ...(statusFilter === "unstarted"
+      ? { stateType: "unstarted" }
+      : statusFilter === "started"
+        ? { stateType: "started" }
+        : statusFilter === "backlog"
+          ? { stateType: "backlog" }
+          : statusFilter === "completed"
+            ? { stateType: "completed", includeCompleted: true }
+            : { includeCompleted: true }),
     ...(assignedToMe ? { assignedToMe: true } : {}),
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
     limit: 50,
@@ -269,8 +269,8 @@ export function LinearNavPage({ subPath }: { subPath: string }) {
             onValueChange={(val) => setStatusFilter(val as StatusFilter)}
           >
             <TabsList className="h-8">
-              <TabsTrigger value="active" className="text-xs">
-                Active
+              <TabsTrigger value="unstarted" className="text-xs">
+                Todo
               </TabsTrigger>
               <TabsTrigger value="started" className="text-xs">
                 In Progress
