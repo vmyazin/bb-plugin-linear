@@ -373,7 +373,7 @@ export function createLinearPlugin(options: LinearPluginOptions = {}) {
     }> {
       const client = await requireClient(signal);
       const current = await settings.get();
-      const [viewer, teams, issues] = await Promise.all([
+      const [viewer, teams, issues, myTodoIssues] = await Promise.all([
         client.getViewer(signal),
         client.listTeams(signal),
         client.listIssues(
@@ -384,19 +384,42 @@ export function createLinearPlugin(options: LinearPluginOptions = {}) {
           },
           signal,
         ),
+        client.listIssues(
+          {
+            stateType: "unstarted",
+            assignedToMe: true,
+            includeCompleted: false,
+            limit: 50,
+          },
+          signal,
+        ),
       ]);
       const syncedAt = new Date().toISOString();
+      const mergedIssuesById = new Map<string, LinearIssue>();
+      for (const issue of issues) {
+        mergedIssuesById.set(issue.id, issue);
+      }
+      for (const issue of myTodoIssues) {
+        mergedIssuesById.set(issue.id, issue);
+      }
+      const mergedIssues = Array.from(mergedIssuesById.values());
       store.setViewerCache(viewer);
       store.replaceTeams(teams, syncedAt);
-      store.upsertIssues(issues, syncedAt);
+      store.upsertIssues(mergedIssues, syncedAt);
+      store.pruneStaleAssignedTodoIssues(
+        viewer.id,
+        myTodoIssues
+          .filter((issue) => issue.assignee?.id === viewer.id && issue.state?.type === "unstarted")
+          .map((issue) => issue.id),
+      );
       store.setLastSyncedAt(syncedAt);
       store.setLastError(null);
 
       bb.rpc.experimental_invalidate(["auth", "teams", "issues"]);
-      bb.realtime.publish("issues-changed", { syncedAt, issueCount: issues.length });
+      bb.realtime.publish("issues-changed", { syncedAt, issueCount: mergedIssues.length });
       return {
         teamCount: teams.length,
-        issueCount: issues.length,
+        issueCount: mergedIssues.length,
         syncedAt,
       };
     }
@@ -865,11 +888,16 @@ export function createLinearPlugin(options: LinearPluginOptions = {}) {
       issues_badge: async () => {
         const status = await getAuthStatus();
         if (!status.connected) {
-          return { activeCount: 0, connected: false };
+          return { hasTodoAssignedToMe: false, connected: false };
         }
         const viewer = store.getViewerCache();
-        const count = store.countActiveIssues(viewer?.id ?? null);
-        return { activeCount: count, connected: true };
+        if (!viewer?.id) {
+          return { hasTodoAssignedToMe: false, connected: true };
+        }
+        return {
+          hasTodoAssignedToMe: store.hasTodoIssuesAssignedTo(viewer.id),
+          connected: true,
+        };
       },
 
       issues_get: async ({ idOrIdentifier }, ctx) => {

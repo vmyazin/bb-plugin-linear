@@ -25,7 +25,10 @@
     "name": "Linear",
     "description": "Browse and manage Linear issues, spawn and link BB threads, and give agents Linear tools and the bb linear CLI.",
     "branding": {
-      "icon": "./assets/linear.svg"
+      "icon": "./assets/linear.svg",
+      "experimental_icons": {
+        "logo": "./assets/linear.svg"
+      }
     },
     "server": "./server.ts",
     "app": "./app.tsx",

@@ -88,10 +88,15 @@ function makeRawIssue(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function createMockFetch() {
+function createMockFetch(options: { initialIssues?: Array<ReturnType<typeof makeRawIssue>> } = {}) {
   const requests: Array<{ url: string; headers: Record<string, string>; body: string }> = [];
   const comments: Array<{ id: string; issueId: string; body: string }> = [];
   let currentIssue = makeRawIssue();
+  let listedIssues: Array<ReturnType<typeof makeRawIssue>> | null = options.initialIssues ?? null;
+
+  const setListedIssues = (issues: Array<ReturnType<typeof makeRawIssue>>) => {
+    listedIssues = issues;
+  };
 
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input.toString();
@@ -149,8 +154,22 @@ function createMockFetch() {
       );
     }
     if (q.includes("query ListIssues")) {
+      const source = listedIssues ?? [currentIssue];
+      const filter = (parsed.variables?.filter ?? {}) as {
+        state?: { type?: { eq?: string; nin?: string[] } };
+        assignee?: { isMe?: { eq?: boolean } };
+      };
+      const filtered = source.filter((issue) => {
+        const stateType = issue.state?.type;
+        if (filter.state?.type?.eq && stateType !== filter.state.type.eq) return false;
+        if (filter.state?.type?.nin && stateType && filter.state.type.nin.includes(stateType)) {
+          return false;
+        }
+        if (filter.assignee?.isMe?.eq && issue.assignee?.id !== SAMPLE_VIEWER.id) return false;
+        return true;
+      });
       return new Response(
-        JSON.stringify({ data: { issues: { nodes: [currentIssue] } } }),
+        JSON.stringify({ data: { issues: { nodes: filtered } } }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
     }
@@ -223,7 +242,7 @@ function createMockFetch() {
     return new Response("Unhandled mock query", { status: 500 });
   });
 
-  return { fetchImpl, requests, comments };
+  return { fetchImpl, requests, comments, setListedIssues };
 }
 
 describe("bb-plugin-linear backend", () => {
@@ -492,6 +511,78 @@ describe("bb-plugin-linear backend", () => {
 
     const resolved = await provider.resolve("ENG-42");
     expect(resolved.context).toContain("ENG-42");
+
+    await harness.lifecycle.dispose();
+  });
+
+  it("reports issues_badge true only when there are Todo (unstarted) issues assigned to the viewer", async () => {
+    const todoForOther = makeRawIssue({
+      id: "iss_other_todo",
+      identifier: "ENG-10",
+      state: { id: "st_todo", name: "Todo", type: "unstarted", color: "#999999", position: 1 },
+      assignee: {
+        id: "usr_2",
+        name: "Alex Smith",
+        displayName: "Alex",
+        email: "alex@acme.test",
+        avatarUrl: null,
+      },
+    });
+    const unassignedTodo = makeRawIssue({
+      id: "iss_unassigned_todo",
+      identifier: "ENG-11",
+      state: { id: "st_todo", name: "Todo", type: "unstarted", color: "#999999", position: 1 },
+      assignee: null,
+    });
+    const myInProgress = makeRawIssue({
+      id: "iss_my_started",
+      identifier: "ENG-12",
+      state: { id: "st_prog", name: "In Progress", type: "started", color: "#f2c94c", position: 2 },
+    });
+    const myTodo = makeRawIssue({
+      id: "iss_my_todo",
+      identifier: "ENG-13",
+      state: { id: "st_todo", name: "Todo", type: "unstarted", color: "#999999", position: 1 },
+    });
+
+    const mock = createMockFetch({
+      initialIssues: [todoForOther, unassignedTodo, myInProgress],
+    });
+    const { bb, harness } = createFakePluginHost({
+      pluginId: "linear",
+      agentSkillIds: ["linear"],
+    });
+    await createLinearPlugin({ fetchImpl: mock.fetchImpl })(bb);
+
+    // Disconnected
+    expect(await harness.behavior.callRpc("issues_badge", null)).toEqual({
+      connected: false,
+      hasTodoAssignedToMe: false,
+    });
+
+    // Connected, synced, but only other people's Todo / unassigned Todo / my In Progress
+    await harness.behavior.callRpc("auth_save_api_key", { apiKey: "lin_api_secret_123" });
+    await harness.behavior.callRpc("issues_sync", null);
+    expect(await harness.behavior.callRpc("issues_badge", null)).toEqual({
+      connected: true,
+      hasTodoAssignedToMe: false,
+    });
+
+    // Add a Todo issue assigned to the viewer and sync
+    mock.setListedIssues([todoForOther, unassignedTodo, myInProgress, myTodo]);
+    await harness.behavior.callRpc("issues_sync", null);
+    expect(await harness.behavior.callRpc("issues_badge", null)).toEqual({
+      connected: true,
+      hasTodoAssignedToMe: true,
+    });
+
+    // Once that Todo issue is completed in Linear (no longer returned by active/todo sync), badge clears
+    mock.setListedIssues([todoForOther, unassignedTodo, myInProgress]);
+    await harness.behavior.callRpc("issues_sync", null);
+    expect(await harness.behavior.callRpc("issues_badge", null)).toEqual({
+      connected: true,
+      hasTodoAssignedToMe: false,
+    });
 
     await harness.lifecycle.dispose();
   });

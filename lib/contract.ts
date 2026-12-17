@@ -100,7 +100,7 @@ export const rpcContract = defineRpcContract({
   issues_badge: {
     input: z.null(),
     output: z.object({
-      activeCount: z.number().int().min(0),
+      hasTodoAssignedToMe: z.boolean(),
       connected: z.boolean(),
     }),
     tags: () => ["issues", "auth"],

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { buildIssuePromptSeed } from "./components/linear/issue-detail-view";
 
@@ -58,14 +58,81 @@ const MOCK_ISSUES = [
 describe("bb-plugin-linear frontend", () => {
   it("registers all Linear UI slots cleanly", async () => {
     const app = await loadPluginApp(() => import("./app"));
+    expect(app.icons.map((i) => i.name)).toEqual(["linear/logo"]);
     expect(app.navPanels.map((p) => p.id)).toEqual(["issues"]);
+    expect(app.navPanels[0]?.icon).toBe("linear/logo");
     expect(app.settingsSections.map((s) => s.id)).toEqual(["connection"]);
     expect(app.threadRowMetadata.map((m) => m.id)).toEqual(["issue"]);
     expect(app.threadContextCardRows.map((r) => r.id)).toEqual(["issue"]);
     expect(app.threadContextSegments.map((s) => s.id)).toEqual(["issue"]);
     expect(app.threadInfoSections.map((s) => s.id)).toEqual(["issue"]);
     expect(app.tabs.map((t) => t.id)).toEqual(["linear-issue"]);
+    expect(app.tabs[0]?.icon).toBe("linear/logo");
     expect(app.threadActions.map((a) => a.id)).toEqual(["linear-issue"]);
+    expect(app.threadActions[0]?.icon).toBe("linear/logo");
+  });
+
+  it("shows a dot-only nav badge without a count only when there are Todo issues assigned to the user", async () => {
+    const app = await loadPluginApp(() => import("./app"));
+    const useBadge = app.navPanels[0]!.experimental_useBadge!;
+
+    function BadgeProbe() {
+      const badge = useBadge();
+      return <pre data-testid="badge-json">{JSON.stringify(badge)}</pre>;
+    }
+
+    const withTodo = renderSlot(
+      { component: BadgeProbe },
+      {},
+      {
+        pluginId: "linear",
+        rpc: {
+          issues_badge: () => ({ connected: true, hasTodoAssignedToMe: true }),
+        },
+      },
+    );
+    const withTodoNode = await withTodo.findByTestId("badge-json");
+    await vi.waitFor(() => {
+      expect(JSON.parse(withTodoNode.textContent ?? "null")).toEqual({
+        label: "Todo issues assigned to you",
+      });
+    });
+    const parsedBadge = JSON.parse(withTodoNode.textContent ?? "null") as Record<string, unknown>;
+    expect(parsedBadge.count).toBeUndefined();
+    expect(parsedBadge.text).toBeUndefined();
+    withTodo.lifecycle.unmount();
+
+    const withoutTodo = renderSlot(
+      { component: BadgeProbe },
+      {},
+      {
+        pluginId: "linear",
+        rpc: {
+          issues_badge: () => ({ connected: true, hasTodoAssignedToMe: false }),
+        },
+      },
+    );
+    await vi.waitFor(() => {
+      expect(withoutTodo.inspection.rpcCalls.some((c) => c.method === "issues_badge")).toBe(true);
+    });
+    expect(JSON.parse(withoutTodo.getByTestId("badge-json").textContent ?? "null")).toBeNull();
+    withoutTodo.lifecycle.unmount();
+
+    const disconnected = renderSlot(
+      { component: BadgeProbe },
+      {},
+      {
+        pluginId: "linear",
+        rpc: {
+          issues_badge: () => ({ connected: false, hasTodoAssignedToMe: true }),
+        },
+      },
+    );
+    await vi.waitFor(() => {
+      expect(disconnected.inspection.rpcCalls.some((c) => c.method === "issues_badge")).toBe(true);
+    });
+    expect(JSON.parse(disconnected.getByTestId("badge-json").textContent ?? "null")).toBeNull();
+    disconnected.lifecycle.unmount();
   });
 
   it("renders dual auth onboarding (Personal API Key and OAuth2) when disconnected", async () => {

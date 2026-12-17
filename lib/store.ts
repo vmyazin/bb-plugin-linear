@@ -431,23 +431,34 @@ export class LinearStore {
     });
   }
 
-  countActiveIssues(assigneeId?: string | null): number {
-    if (assigneeId) {
-      const row = this.db
-        .prepare(
-          `SELECT COUNT(*) AS count FROM cached_issues
-           WHERE assignee_id = ? AND (state_type IS NULL OR state_type NOT IN ('completed', 'canceled'))`,
-        )
-        .get(assigneeId) as { count: number };
-      return row.count;
-    }
+  hasTodoIssuesAssignedTo(assigneeId: string): boolean {
     const row = this.db
       .prepare(
-        `SELECT COUNT(*) AS count FROM cached_issues
-         WHERE state_type IS NULL OR state_type NOT IN ('completed', 'canceled')`,
+        `SELECT 1 AS found FROM cached_issues
+         WHERE assignee_id = ? AND state_type = 'unstarted'
+         LIMIT 1`,
       )
-      .get() as { count: number };
-    return row.count;
+      .get(assigneeId) as { found: number } | undefined;
+    return row !== undefined;
+  }
+
+  pruneStaleAssignedTodoIssues(assigneeId: string, currentTodoIssueIds: readonly string[]): void {
+    if (currentTodoIssueIds.length === 0) {
+      this.db
+        .prepare(
+          `DELETE FROM cached_issues
+           WHERE assignee_id = ? AND state_type = 'unstarted'`,
+        )
+        .run(assigneeId);
+      return;
+    }
+    const placeholders = currentTodoIssueIds.map(() => "?").join(", ");
+    this.db
+      .prepare(
+        `DELETE FROM cached_issues
+         WHERE assignee_id = ? AND state_type = 'unstarted' AND id NOT IN (${placeholders})`,
+      )
+      .run(assigneeId, ...currentTodoIssueIds);
   }
 
   // --- Thread links ---
