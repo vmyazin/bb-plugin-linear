@@ -2,6 +2,8 @@
 
 A [BB](https://getbb.app) plugin that connects BB to the **Linear** project tracker.
 
+![Linear plugin in BB](./assets/screenshot.png)
+
 ## Features
 
 - **Dual Authentication (Personal API Key & OAuth2)**:
