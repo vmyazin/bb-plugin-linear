@@ -7,7 +7,7 @@ A [BB](https://getbb.app) plugin that connects BB to the **Linear** project trac
 ## Features
 
 - **Dual Authentication (Personal API Key & OAuth2)**:
-  - **Personal API Key**: Paste your key from Linear Settings → API for instant setup.
+  - **Personal API Key**: Paste your key from Linear Settings → Account → Security & access for instant setup.
   - **OAuth2 App**: Configure your Linear OAuth Client ID & Secret, copy the plugin's callback URL, and sign in with Linear (PKCE S256 + CSRF state validation + automatic token refresh).
 - **Linear Issues Sidebar View**:
   - Browse, search, and filter issues by team, workflow state, and assignment.

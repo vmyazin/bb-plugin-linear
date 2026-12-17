@@ -243,10 +243,10 @@ export function AuthSetupPanel({
             <p className="text-xs text-muted-foreground">
               Create a personal key in{" "}
               <UrlLink
-                href="https://linear.app/settings/api"
+                href="https://linear.app/settings/account/security"
                 className="underline underline-offset-2 hover:text-foreground"
               >
-                Linear Settings → API
+                Linear Settings → Account → Security &amp; access
               </UrlLink>{" "}
               and paste it below. Stored securely on the BB server only.
             </p>
