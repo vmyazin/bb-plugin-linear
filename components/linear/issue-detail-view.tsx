@@ -32,12 +32,21 @@ import {
   formatRelativeTime,
 } from "./issue-visuals";
 
-function buildIssuePromptSeed(issue: {
+const MAX_PROMPT_DESCRIPTION_CHARS = 2_000;
+const MAX_PROMPT_COMMENTS = 20;
+const MAX_PROMPT_COMMENT_CHARS = 2_000;
+
+export function buildIssuePromptSeed(issue: {
   identifier: string;
   title: string;
   url: string;
   branchName: string | null;
   description: string | null;
+  comments?: ReadonlyArray<{
+    body: string;
+    createdAt: string;
+    user: { displayName: string } | null;
+  }>;
 }): string {
   const lines = [
     `Work on Linear issue ${issue.identifier}: ${issue.title}`,
@@ -48,8 +57,32 @@ function buildIssuePromptSeed(issue: {
   }
   if (issue.description && issue.description.trim().length > 0) {
     const trimmed = issue.description.trim();
-    const snippet = trimmed.length > 2_000 ? `${trimmed.slice(0, 2_000)}…` : trimmed;
+    const snippet =
+      trimmed.length > MAX_PROMPT_DESCRIPTION_CHARS
+        ? `${trimmed.slice(0, MAX_PROMPT_DESCRIPTION_CHARS)}…`
+        : trimmed;
     lines.push("", "Issue description:", snippet);
+  }
+  const nonEmptyComments = (issue.comments ?? [])
+    .map((comment) => ({
+      author: comment.user?.displayName ?? "Unknown",
+      createdAt: comment.createdAt,
+      body: comment.body.trim(),
+    }))
+    .filter((comment) => comment.body.length > 0);
+  if (nonEmptyComments.length > 0) {
+    const recentComments = nonEmptyComments.slice(-MAX_PROMPT_COMMENTS);
+    lines.push("", "Issue comments:");
+    for (const [index, comment] of recentComments.entries()) {
+      if (index > 0) {
+        lines.push("");
+      }
+      const snippet =
+        comment.body.length > MAX_PROMPT_COMMENT_CHARS
+          ? `${comment.body.slice(0, MAX_PROMPT_COMMENT_CHARS)}…`
+          : comment.body;
+      lines.push(`${comment.author} (${comment.createdAt}):`, snippet);
+    }
   }
   return lines.join("\n");
 }

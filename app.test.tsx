@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
+import { buildIssuePromptSeed } from "./components/linear/issue-detail-view";
 
 const MOCK_DISCONNECTED_AUTH = {
   authMode: "api-key" as const,
@@ -197,5 +198,114 @@ describe("bb-plugin-linear frontend", () => {
     expect(projectTrigger.textContent).toContain("Beta API");
     expect(slot.getByRole("button", { name: "Start BB thread" })).toBeTruthy();
     slot.lifecycle.unmount();
+  });
+
+  it("includes issue comments in the pre-seeded Start BB thread prompt", async () => {
+    const app = await loadPluginApp(() => import("./app"));
+    const slot = renderSlot(
+      app.navPanels[0]!,
+      { subPath: "ENG-42" },
+      {
+        pluginId: "linear",
+        rpc: {
+          auth_status: () => MOCK_CONNECTED_AUTH,
+          teams_list: () => ({
+            teams: [{ id: "team_eng", key: "ENG", name: "Engineering", states: [], labels: [], projects: [] }],
+          }),
+          issues_get: () => ({
+            issue: {
+              ...MOCK_ISSUES[0]!,
+              comments: [
+                {
+                  id: "cmt_1",
+                  body: "Reproduced locally on macOS.",
+                  createdAt: "2026-12-02T11:00:00.000Z",
+                  updatedAt: "2026-12-02T11:00:00.000Z",
+                  user: {
+                    id: "usr_1",
+                    name: "Jane Doe",
+                    displayName: "Jane",
+                    email: null,
+                    avatarUrl: null,
+                  },
+                },
+                {
+                  id: "cmt_2",
+                  body: "   ",
+                  createdAt: "2026-12-02T12:00:00.000Z",
+                  updatedAt: "2026-12-02T12:00:00.000Z",
+                  user: null,
+                },
+                {
+                  id: "cmt_3",
+                  body: "Also happens after sleep/wake.",
+                  createdAt: "2026-12-03T15:30:00.000Z",
+                  updatedAt: "2026-12-03T15:30:00.000Z",
+                  user: null,
+                },
+              ],
+              parent: null,
+              children: [],
+              linkedThreads: [],
+            },
+          }),
+        },
+      },
+    );
+
+    const startBtn = await slot.findByRole("button", { name: "Start BB thread" });
+    startBtn.click();
+
+    const composerInput = (await slot.findByTestId(
+      "bb-new-thread-composer-input",
+    )) as HTMLTextAreaElement;
+    expect(composerInput.value).toBe(
+      [
+        "Work on Linear issue ENG-42: Fix OAuth token refresh race",
+        "Linear URL: https://linear.app/acme/issue/ENG-42/fix-oauth",
+        "Suggested branch: jane/eng-42-fix-oauth",
+        "",
+        "Issue description:",
+        "Details here",
+        "",
+        "Issue comments:",
+        "Jane (2026-12-02T11:00:00.000Z):",
+        "Reproduced locally on macOS.",
+        "",
+        "Unknown (2026-12-03T15:30:00.000Z):",
+        "Also happens after sleep/wake.",
+      ].join("\n"),
+    );
+    slot.lifecycle.unmount();
+  });
+
+  it("omits comments section when empty and caps comment count and length in buildIssuePromptSeed", () => {
+    const withoutComments = buildIssuePromptSeed({
+      identifier: "ENG-42",
+      title: "Fix OAuth",
+      url: "https://linear.app/acme/issue/ENG-42",
+      branchName: null,
+      description: null,
+      comments: [{ body: "   \n  ", createdAt: "2026-12-02T11:00:00.000Z", user: null }],
+    });
+    expect(withoutComments).not.toContain("Issue comments:");
+
+    const manyComments = Array.from({ length: 25 }, (_, i) => ({
+      body: i === 24 ? "x".repeat(2_100) : `Comment #${i + 1}`,
+      createdAt: `2026-12-01T00:${String(i).padStart(2, "0")}:00.000Z`,
+      user: { displayName: `User ${i + 1}` },
+    }));
+    const withMany = buildIssuePromptSeed({
+      identifier: "ENG-42",
+      title: "Fix OAuth",
+      url: "https://linear.app/acme/issue/ENG-42",
+      branchName: null,
+      description: null,
+      comments: manyComments,
+    });
+    expect(withMany).not.toContain("Comment #5");
+    expect(withMany).toContain("Comment #6");
+    expect(withMany).toContain(`${"x".repeat(2_000)}…`);
+    expect(withMany).not.toContain("x".repeat(2_001));
   });
 });
